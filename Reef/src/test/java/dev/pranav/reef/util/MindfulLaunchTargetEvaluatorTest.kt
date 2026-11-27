@@ -133,4 +133,112 @@ class MindfulLaunchTargetEvaluatorTest {
             )
         )
     }
+
+    private fun resolvePostUnlockAction(
+        isMindfulLaunchEnabled: Boolean = true,
+        isPhoneUnlockEnabled: Boolean = true,
+        isPromptAlreadyActive: Boolean = false,
+        foregroundPackage: String? = "com.google.android.apps.nexuslauncher",
+        foregroundClassName: String? = null,
+        activeWindowPackage: String? = foregroundPackage,
+        ownPackageName: String = "dev.pranav.reef",
+        isMindfulApp: (String) -> Boolean = { false },
+        isAppUnlocked: (String) -> Boolean = { false },
+        isPhoneUnlockCooldownActive: Boolean = false
+    ) = MindfulLaunchTargetEvaluator.resolvePostUnlockAction(
+        isMindfulLaunchEnabled = isMindfulLaunchEnabled,
+        isPhoneUnlockEnabled = isPhoneUnlockEnabled,
+        isPromptAlreadyActive = isPromptAlreadyActive,
+        foregroundPackage = foregroundPackage,
+        foregroundClassName = foregroundClassName,
+        activeWindowPackage = activeWindowPackage,
+        ownPackageName = ownPackageName,
+        isMindfulApp = isMindfulApp,
+        isAppUnlocked = isAppUnlocked,
+        isPhoneUnlockCooldownActive = isPhoneUnlockCooldownActive
+    )
+
+    @Test
+    fun postUnlockActionHandlesHomeScreenCooldownAndDisabledStates() {
+        // Disabled feature or active prompt does nothing.
+        assertEquals(
+            MindfulLaunchTargetEvaluator.PostUnlockAction.None,
+            resolvePostUnlockAction(isMindfulLaunchEnabled = false)
+        )
+        assertEquals(
+            MindfulLaunchTargetEvaluator.PostUnlockAction.None,
+            resolvePostUnlockAction(isPromptAlreadyActive = true)
+        )
+
+        // Home screen prompts only when Phone Unlock cooldown has expired.
+        assertEquals(
+            MindfulLaunchTargetEvaluator.PostUnlockAction.PhoneUnlockPrompt,
+            resolvePostUnlockAction(isPhoneUnlockCooldownActive = false)
+        )
+        assertEquals(
+            MindfulLaunchTargetEvaluator.PostUnlockAction.None,
+            resolvePostUnlockAction(isPhoneUnlockCooldownActive = true)
+        )
+    }
+
+    @Test
+    fun postUnlockActionPrioritizesExpiredMindfulAppAndFallsBackFromSystemUi() {
+        val instagram = "com.instagram.android"
+        val robinActivity =
+            "com.google.android.apps.search.assistant.surfaces.voice.robin.main.MainActivity"
+
+        // Expired Mindful app takes priority over Phone Unlock prompt.
+        assertEquals(
+            MindfulLaunchTargetEvaluator.PostUnlockAction.ForegroundAppCheck(
+                packageName = instagram,
+                className = "com.instagram.mainactivity.MainActivity",
+                targetPackage = instagram
+            ),
+            resolvePostUnlockAction(
+                foregroundPackage = instagram,
+                foregroundClassName = "com.instagram.mainactivity.MainActivity",
+                isMindfulApp = { it == instagram }
+            )
+        )
+
+        // Expired Gemini inside Google app resolves to BARD_PACKAGE even during Phone Unlock cooldown.
+        assertEquals(
+            MindfulLaunchTargetEvaluator.PostUnlockAction.ForegroundAppCheck(
+                packageName = MindfulLaunchTargetEvaluator.GOOGLE_APP_PACKAGE,
+                className = robinActivity,
+                targetPackage = MindfulLaunchTargetEvaluator.BARD_PACKAGE
+            ),
+            resolvePostUnlockAction(
+                foregroundPackage = MindfulLaunchTargetEvaluator.GOOGLE_APP_PACKAGE,
+                foregroundClassName = robinActivity,
+                isMindfulApp = { it == MindfulLaunchTargetEvaluator.BARD_PACKAGE },
+                isPhoneUnlockCooldownActive = true
+            )
+        )
+
+        // Unlocked Mindful app skips the app prompt and falls back to Phone Unlock.
+        assertEquals(
+            MindfulLaunchTargetEvaluator.PostUnlockAction.PhoneUnlockPrompt,
+            resolvePostUnlockAction(
+                foregroundPackage = instagram,
+                isMindfulApp = { it == instagram },
+                isAppUnlocked = { true }
+            )
+        )
+
+        // System UI foreground falls back to activeWindowPackage and clears stale className.
+        assertEquals(
+            MindfulLaunchTargetEvaluator.PostUnlockAction.ForegroundAppCheck(
+                packageName = instagram,
+                className = null,
+                targetPackage = instagram
+            ),
+            resolvePostUnlockAction(
+                foregroundPackage = MindfulLaunchTargetEvaluator.SYSTEM_UI_PACKAGE,
+                foregroundClassName = "com.android.systemui.shade.NotificationShadeWindowView",
+                activeWindowPackage = instagram,
+                isMindfulApp = { it == instagram }
+            )
+        )
+    }
 }
