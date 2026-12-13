@@ -138,14 +138,6 @@ object MindfulLaunchManager {
         val unlockedUntil = System.currentTimeMillis() + durationMinutes * 60 * 1000L
         prefs.edit {
             putLong("mindful_launch_unlocked_until_$pkg", unlockedUntil)
-            // Approving a Mindful app also extends Phone Unlock cooldown to at least the same duration (avoids showing a second Mindful Launch prompt screen).
-            if (pkg != PHONE_UNLOCK_PACKAGE) {
-                val phoneUnlockKey = "mindful_launch_unlocked_until_$PHONE_UNLOCK_PACKAGE"
-                val existingPhoneUnlockUntil = prefs.getLong(phoneUnlockKey, 0L)
-                if (unlockedUntil > existingPhoneUnlockUntil) {
-                    putLong(phoneUnlockKey, unlockedUntil)
-                }
-            }
         }
         incrementDailyLaunchCount(pkg)
     }
